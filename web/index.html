@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#050608" />
+  <title>TERRENE · Adaptive Telemetry Soundtrack &amp; 3D Topo Visualizer</title>
+  <style>
+    :root {
+      --bg: #050608;
+      --glass: rgba(10, 13, 19, 0.78);
+      --glass-hi: rgba(16, 20, 29, 0.88);
+      --border: rgba(255, 255, 255, 0.09);
+      --svt: #e8551c;
+      --svt-hi: #ff7c3a;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --ice: #38bdf8;
+      --text: #eef1f6;
+      --muted: #8894a6;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%; height: 100dvh; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
+      user-select: none;
+    }
+
+    /* FULL-BLEED 3D TOPO AUDIO/TELEMETRY CANVAS */
+    #viz-canvas {
+      position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0;
+    }
+
+    .shell {
+      position: relative; z-index: 2;
+      max-width: 768px; height: 100%; margin: 0 auto;
+      display: flex; flex-direction: column; justify-content: space-between;
+      pointer-events: none;
+    }
+    .shell > * { pointer-events: auto; }
+
+    /* TOP BAR */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 14px 8px;
+      background: linear-gradient(180deg, rgba(5,6,8,0.90), rgba(5,6,8,0.35), transparent);
+    }
+    .brand { display: flex; align-items: center; gap: 9px; }
+    .stripe {
+      width: 4px; height: 30px; border-radius: 3px;
+      background: linear-gradient(180deg, var(--svt-hi), var(--svt));
+      box-shadow: 0 0 14px rgba(232,85,28,0.8);
+    }
+    .title { font-size: 16px; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase; line-height: 1.05; }
+    .title span { color: var(--svt-hi); }
+    .sub { font-size: 10px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; margin-top: 2px; }
+
+    .pills { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+    .pill {
+      font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+      padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border);
+      background: rgba(8,10,15,0.75); color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .pill.ok { border-color: rgba(34,197,94,0.5); color: var(--ok); background: rgba(34,197,94,0.12); }
+    .pill.svt { border-color: rgba(255,124,58,0.55); color: var(--svt-hi); background: rgba(232,85,28,0.18); }
+    .pill.ice { border-color: rgba(56,189,248,0.5); color: var(--ice); background: rgba(56,189,248,0.12); }
+    .pill-btn { cursor: pointer; }
+
+    /* CENTER STAGE SPACER (lets 3D Topo + Harmonic Tach Ring shine!) */
+    .stage-spacer {
+      flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+      padding-bottom: 8px; pointer-events: none;
+    }
+    .beat-strip {
+      display: flex; align-items: center; gap: 10px;
+      padding: 5px 14px; border-radius: 999px;
+      background: rgba(8,10,15,0.72); border: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+      font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+      font-variant-numeric: tabular-nums;
+    }
+    .pips { display: flex; gap: 5px; }
+    .pip { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.16); transition: transform 0.08s, background 0.08s; }
+    .pip.on { background: var(--svt-hi); transform: scale(1.35); box-shadow: 0 0 10px var(--svt-hi); }
+    .pip.bar1.on { background: #fff; box-shadow: 0 0 12px #fff; }
+
+    /* BOTTOM INTERACTIVE CONTROL DECK */
+    .deck {
+      flex: 0 0 auto;
+      max-height: 60dvh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      padding: 10px 12px max(14px, env(safe-area-inset-bottom));
+      background: linear-gradient(180deg, rgba(5,6,8,0.25), rgba(5,6,8,0.92) 20%, rgba(5,6,8,0.97));
+      border-top: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 9px;
+    }
+
+    .transport-row { display: flex; gap: 8px; align-items: center; }
+    .btn-play {
+      flex: 1 1 auto;
+      padding: 12px 16px; border-radius: 12px; border: 1px solid var(--svt-hi);
+      background: linear-gradient(180deg, #ff7c3a, #e8551c);
+      color: #fff; font-size: 13px; font-weight: 900; letter-spacing: 0.09em; text-transform: uppercase;
+      cursor: pointer; box-shadow: 0 0 22px rgba(232,85,28,0.38);
+    }
+    .btn-play.playing {
+      background: rgba(34,197,94,0.18); border-color: rgba(34,197,94,0.65); color: #86efac;
+      box-shadow: 0 0 18px rgba(34,197,94,0.22);
+    }
+    .btn-sm {
+      padding: 12px 12px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--glass-hi); color: var(--text);
+      font-size: 11px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase;
+      cursor: pointer; white-space: nowrap;
+    }
+    .btn-sm.active { border-color: var(--svt-hi); color: var(--svt-hi); background: rgba(232,85,28,0.18); }
+
+    /* 5 DRIVING MOMENT PRESETS */
+    .mode-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .mode-btn {
+      padding: 8px 4px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--glass); color: var(--muted);
+      font-size: 10px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;
+      cursor: pointer; text-align: center; line-height: 1.25;
+    }
+    .mode-btn small { display: block; font-size: 8.5px; opacity: 0.72; font-weight: 600; margin-top: 1px; }
+    .mode-btn.active {
+      border-color: var(--svt-hi); color: #fff; background: rgba(232,85,28,0.24);
+      box-shadow: inset 0 0 14px rgba(232,85,28,0.3);
+    }
+
+    /* TELEMETRY SLIDERS + STEM MIXER SIDE-BY-SIDE */
+    .panels { display: grid; grid-template-columns: 1.12fr 1fr; gap: 9px; }
+    .panel {
+      background: var(--glass); border: 1px solid var(--border);
+      border-radius: 12px; padding: 9px 11px;
+    }
+    .panel-hdr {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 9.5px; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase;
+      color: var(--muted); margin-bottom: 7px;
+    }
+    .panel-hdr span:last-child { color: var(--svt-hi); }
+
+    .slider-row {
+      display: grid; grid-template-columns: 62px 1fr 48px; gap: 7px; align-items: center;
+      font-size: 11px; margin-bottom: 6px; font-variant-numeric: tabular-nums;
+    }
+    .slider-row:last-child { margin-bottom: 0; }
+    .slider-row label { color: var(--muted); font-weight: 700; font-size: 10px; text-transform: uppercase; }
+    .slider-row strong { text-align: right; font-size: 11px; }
+    input[type=range] {
+      width: 100%; accent-color: #ff7c3a; height: 5px; cursor: pointer;
+    }
+
+    /* LIVE 9-STEM MIXER MATRIX */
+    .stem-table { display: flex; flex-direction: column; gap: 6px; }
+    .stem-tier { display: grid; grid-template-columns: 64px repeat(3, 1fr); gap: 6px; align-items: center; }
+    .tier-lbl { font-size: 9.5px; font-weight: 800; letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase; }
+    .stem-cell {
+      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07);
+      border-radius: 6px; padding: 4px 5px; overflow: hidden; position: relative;
+    }
+    .stem-fill {
+      position: absolute; left: 0; top: 0; bottom: 0;
+      background: linear-gradient(90deg, rgba(232,85,28,0.28), rgba(255,124,58,0.55));
+      transition: width 0.16s linear;
+    }
+    .stem-fill.bass { background: linear-gradient(90deg, rgba(56,189,248,0.25), rgba(56,189,248,0.55)); }
+    .stem-fill.drums { background: linear-gradient(90deg, rgba(34,197,94,0.22), rgba(34,197,94,0.52)); }
+    .stem-txt {
+      position: relative; z-index: 1; display: flex; justify-content: space-between;
+      font-size: 9px; font-weight: 800; letter-spacing: 0.04em; font-variant-numeric: tabular-nums;
+    }
+
+    .footer-bar {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;
+      font-size: 10px; color: var(--muted);
+    }
+    .footer-bar a { color: var(--muted); text-decoration: none; font-weight: 700; }
+    .footer-bar a:hover { color: var(--svt-hi); }
+
+    @media (max-width: 560px) {
+      .panels { grid-template-columns: 1fr; }
+      .mode-grid { grid-template-columns: repeat(3, 1fr); }
+      .transport-row { flex-wrap: wrap; }
+      .btn-play { flex: 1 0 100%; padding: 11px 12px; }
+      .btn-sm { flex: 1 1 45%; padding: 9px 8px; }
+      .beat-strip { font-size: 10px; gap: 6px; padding: 4px 10px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="viz-canvas"></canvas>
+
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="stripe"></div>
+        <div>
+          <div class="title"><span>TERRENE</span> · ADAPTIVE ENGINE</div>
+          <div class="sub" id="sub-meta">ACE MUSIC V1 FLASH · 174.0 BPM · F MINOR · 9 BEAT-LOCKED STEMS</div>
+        </div>
+      </div>
+      <div class="pills">
+        <span class="pill svt" id="pill-mode">CAMP IDLE</span>
+        <span class="pill ice" id="pill-surface">ASPHALT</span>
+        <span class="pill ok" id="pill-gate">0% SERVER GPU · LOCAL STEMS</span>
+      </div>
+    </header>
+
+    <div class="stage-spacer">
+      <div class="beat-strip">
+        <div class="pips">
+          <div class="pip bar1" id="pip-0"></div>
+          <div class="pip" id="pip-1"></div>
+          <div class="pip" id="pip-2"></div>
+          <div class="pip" id="pip-3"></div>
+        </div>
+        <span id="txt-bar">BAR 01/16</span>
+        <span style="opacity:0.35">|</span>
+        <span id="txt-lpf">LPF 1.4 kHz</span>
+        <span style="opacity:0.35">|</span>
+        <span id="txt-queued" style="color:var(--svt-hi)">LOCKED</span>
+      </div>
+    </div>
+
+    <section class="deck">
+      <div class="transport-row">
+        <button class="btn-play" id="btn-play" onclick="toggleAudio()">START ADAPTIVE SOUNDTRACK (9 STEMS)</button>
+        <button class="btn-sm" id="btn-auto" onclick="toggleAutoJourney()">AUTO DRIVE</button>
+        <button class="btn-sm" id="btn-tempo" onclick="toggleTempoFollow()">TEMPO LOCK</button>
+      </div>
+
+      <div class="mode-grid">
+        <button class="mode-btn" data-preset="camp" onclick="applyPreset('camp')">CAMP / IDLE<small>0 RPM · Pads</small></button>
+        <button class="mode-btn active" data-preset="highway" onclick="applyPreset('highway')">HIGHWAY<small>68 MPH · Liquid</small></button>
+        <button class="mode-btn" data-preset="dirt" onclick="applyPreset('dirt')">HIT DIRT<small>4H · Washbd</small></button>
+        <button class="mode-btn" data-preset="baja" onclick="applyPreset('baja')">BAJA SEND<small>5.1K · Hard DnB</small></button>
+        <button class="mode-btn" data-preset="crawl" onclick="applyPreset('crawl')">4L CRAWL<small>Lock · 16° Pitch</small></button>
+      </div>
+
+      <div class="panels">
+        <div class="panel">
+          <div class="panel-hdr"><span>LIVE TELEMETRY INPUT</span><span id="txt-src">INTERACTIVE SIM</span></div>
+          <div class="slider-row">
+            <label>RPM</label>
+            <input id="sl-rpm" type="range" min="0" max="6200" step="50" value="0" oninput="onManualSlider()">
+            <strong id="val-rpm">0</strong>
+          </div>
+          <div class="slider-row">
+            <label>SPEED</label>
+            <input id="sl-mph" type="range" min="0" max="85" step="1" value="0" oninput="onManualSlider()">
+            <strong id="val-mph">0 mph</strong>
+          </div>
+          <div class="slider-row">
+            <label>DIRT IMU</label>
+            <input id="sl-zrms" type="range" min="0" max="60" step="1" value="2" oninput="onManualSlider()">
+            <strong id="val-zrms">0.02 g</strong>
+          </div>
+          <div class="slider-row">
+            <label>PITCH</label>
+            <input id="sl-pitch" type="range" min="-22" max="24" step="1" value="0" oninput="onManualSlider()">
+            <strong id="val-pitch">+0°</strong>
+          </div>
+          <div class="slider-row">
+            <label>ROLL</label>
+            <input id="sl-roll" type="range" min="-22" max="22" step="1" value="0" oninput="onManualSlider()">
+            <strong id="val-roll">+0°</strong>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-hdr"><span>BEAT-QUANTIZED STEM MATRIX</span><span id="txt-bpm">174.0 BPM</span></div>
+          <div class="stem-table">
+            <div class="stem-tier">
+              <div class="tier-lbl">LIQUID</div>
+              <div class="stem-cell"><div class="stem-fill" id="sf-liquid_other" style="width:92%"></div><div class="stem-txt"><span>ATMO</span><span id="sv-liquid_other">92</span></div></div>
+              <div class="stem-cell"><div class="stem-fill bass" id="sf-liquid_bass" style="width:45%"></div><div class="stem-txt"><span>BASS</span><span id="sv-liquid_bass">45</span></div></div>
+              <div class="stem-cell"><div class="stem-fill drums" id="sf-liquid_drums" style="width:0%"></div><div class="stem-txt"><span>DRUM</span><span id="sv-liquid_drums">0</span></div></div>
+            </div>
+            <div class="stem-tier">
+              <div class="tier-lbl">OVERLAND</div>
+              <div class="stem-cell"><div class="stem-fill" id="sf-overland_other" style="width:22%"></div><div class="stem-txt"><span>ATMO</span><span id="sv-overland_other">22</span></div></div>
+              <div class="stem-cell"><div class="stem-fill bass" id="sf-overland_bass" style="width:0%"></div><div class="stem-txt"><span>BASS</span><span id="sv-overland_bass">0</span></div></div>
+              <div class="stem-cell"><div class="stem-fill drums" id="sf-overland_drums" style="width:0%"></div><div class="stem-txt"><span>DRUM</span><span id="sv-overland_drums">0</span></div></div>
+            </div>
+            <div class="stem-tier">
+              <div class="tier-lbl">BAJA HARD</div>
+              <div class="stem-cell"><div class="stem-fill" id="sf-baja_other" style="width:0%"></div><div class="stem-txt"><span>ATMO</span><span id="sv-baja_other">0</span></div></div>
+              <div class="stem-cell"><div class="stem-fill bass" id="sf-baja_bass" style="width:0%"></div><div class="stem-txt"><span>BASS</span><span id="sv-baja_bass">0</span></div></div>
+              <div class="stem-cell"><div class="stem-fill drums" id="sf-baja_drums" style="width:0%"></div><div class="stem-txt"><span>DRUM</span><span id="sv-baja_drums">0</span></div></div>
+            </div>
+          </div>
+          <div style="margin-top:9px;display:flex;justify-content:space-between;font-size:10px;color:var(--muted);">
+            <span>INTENSITY <strong id="txt-int" style="color:var(--svt-hi)">0%</strong></span>
+            <span>TENSION <strong id="txt-ten" style="color:var(--ice)">0%</strong></span>
+            <span>4WD <strong id="txt-4wd" style="color:#fff">2H</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer-bar">
+        <a id="lnk-back-deck" href="/" style="display:none;">&larr; OBD Deck</a>
+        <span>TERRENE · Local Beat-Locked WebAudio + 3D Topo</span>
+        <span>Apache-2.0</span>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. TELEMETRY & CONTEXT BRAIN (mirrors engine/context_brain.py 1:1)
+    // =========================================================================
+    const PACK_URL = new URLSearchParams(location.search).get("pack") || "packs/demo-dnb-174/pack.json";
+    const STEM_KEYS = [
+      "liquid_other", "liquid_bass", "liquid_drums",
+      "overland_other", "overland_bass", "overland_drums",
+      "baja_other", "baja_bass", "baja_drums",
+    ];
+
+    const PRESETS = {
+      camp:    { rpm: 0,    mph: 0,  zrms: 0.02, pitch: 0,  roll: 0,  dm: "2H", lock: false, thr: 0,  load: 0,  surface: "asphalt" },
+      highway: { rpm: 1950, mph: 68, zrms: 0.04, pitch: 1,  roll: 0,  dm: "2H", lock: false, thr: 24, load: 42, surface: "asphalt" },
+      dirt:    { rpm: 2550, mph: 32, zrms: 0.34, pitch: 5,  roll: 4,  dm: "4H", lock: false, thr: 38, load: 56, surface: "dirt"    },
+      baja:    { rpm: 5100, mph: 56, zrms: 0.52, pitch: 8,  roll: -6, dm: "4H", lock: true,  thr: 84, load: 88, surface: "dirt"    },
+      crawl:   { rpm: 1180, mph: 4,  zrms: 0.26, pitch: 16, roll: -9, dm: "4L", lock: true,  thr: 30, load: 54, surface: "rock"    },
+    };
+
+    const PALETTES = {
+      camp:     { sky: [8, 12, 26],   ridge: [120, 145, 220], glow: [232, 125, 58],  accent: "#f59e0b" },
+      highway:  { sky: [6, 15, 24],   ridge: [56, 189, 248],  glow: [232, 85, 28],   accent: "#38bdf8" },
+      overland: { sky: [15, 9, 8],    ridge: [232, 95, 34],   glow: [255, 138, 66],  accent: "#ff7c3a" },
+      baja:     { sky: [22, 6, 5],    ridge: [255, 78, 28],   glow: [255, 190, 64],  accent: "#ff5522" },
+      crawl:    { sky: [12, 10, 6],   ridge: [245, 158, 11],  glow: [255, 110, 38],  accent: "#f59e0b" },
+    };
+
+    const app = {
+      telemetry: { ...PRESETS.highway },
+      mode: "HIGHWAY_CRUISE",
+      pendingMode: null,
+      surface: "asphalt",
+      intensity: 0.32,
+      tension: 0.03,
+      filterHz: 11000,
+      tempoScale: 1.0,
+      tempoFollow: false,
+      autoJourney: false,
+      autoT: 0,
+      liveHub: false,
+      stemsTarget: {
+        liquid_other: 0.96, liquid_bass: 0.94, liquid_drums: 0.88,
+        overland_other: 0.0, overland_bass: 0.0, overland_drums: 0.0,
+        baja_other: 0.0, baja_bass: 0.0, baja_drums: 0.0,
+      },
+      stemsApplied: {
+        liquid_other: 0.96, liquid_bass: 0.94, liquid_drums: 0.88,
+        overland_other: 0.0, overland_bass: 0.0, overland_drums: 0.0,
+        baja_other: 0.0, baja_bass: 0.0, baja_drums: 0.0,
+      },
+      // Audio runtime
+      ctx: null,
+      iosUnlockEl: null,
+      manifest: null,
+      buffers: {},
+      sources: {},
+      gains: {},
+      lpf: null,
+      shaper: null,
+      analyser: null,
+      fftData: new Uint8Array(512),
+      timeData: new Uint8Array(256),
+      playing: false,
+      loading: false,
+      startTime: 0,
+      musicalSec: 0,
+      lastSchedCtxTime: 0,
+      lastBarApplied: -1,
+      // Visual state
+      palCur: { sky: [6,15,24], ridge: [56,189,248], glow: [232,85,28] },
+      scrollZ: 0,
+      beatFlash: 0,
+      lastBeatIdx: -1,
+    };
+
+    function evaluateContext(t) {
+      let surface = "asphalt";
+      if (t.dm === "4L" || t.surface === "rock" || (Math.abs(t.pitch) >= 11 && t.mph < 12)) surface = "rock";
+      else if (t.dm === "4H" || t.surface === "dirt" || t.zrms >= 0.16 || Math.abs(t.roll) >= 7) surface = "dirt";
+
+      let mode = "HIGHWAY_CRUISE";
+      if (t.rpm < 300 || (t.mph < 0.8 && t.thr < 18 && t.dm === "2H")) mode = "CAMP_IDLE";
+      else if (t.dm === "4L" || (t.lock && t.mph < 14) || (surface === "rock" && t.mph < 15 && Math.max(Math.abs(t.pitch), Math.abs(t.roll)) >= 9)) mode = "ROCK_CRAWL";
+      else if ((surface === "dirt" && (t.rpm >= 3100 || t.load >= 65 || t.mph >= 35)) || (t.rpm >= 4000 && t.thr >= 55)) mode = "BAJA_SEND";
+      else if (surface === "dirt" || t.dm === "4H") mode = "DIRT_OVERLAND";
+
+      const rawInt = Math.min(1, Math.max(0, 0.48 * (t.rpm / 6200) + 0.30 * (t.load / 100) + 0.22 * (t.thr / 100)));
+      const rawTen = Math.min(1, Math.max(0, 0.60 * (Math.max(Math.abs(t.pitch), Math.abs(t.roll)) / 20) + (t.lock ? 0.30 : 0) + (t.zrms > 0.25 ? 0.15 : 0)));
+      app.intensity = app.intensity * 0.82 + rawInt * 0.18;
+      app.tension = app.tension * 0.84 + rawTen * 0.16;
+      app.surface = surface;
+
+      if (mode !== app.mode) {
+        app.pendingMode = mode;
+        if (!app.playing) {
+          app.mode = mode;
+          app.pendingMode = null;
+        }
+      } else {
+        app.pendingMode = null;
+      }
+
+      const activeM = app.playing ? (app.pendingMode || app.mode) : app.mode;
+      const i = app.intensity, te = app.tension;
+      let s, lpf;
+      if (activeM === "CAMP_IDLE") {
+        s = { liquid_other: 0.92, liquid_bass: 0.46, liquid_drums: 0.0, overland_other: 0.22, overland_bass: 0.0, overland_drums: 0.0, baja_other: 0.0, baja_bass: 0.0, baja_drums: 0.0 };
+        lpf = 1400 + i * 1800;
+      } else if (activeM === "HIGHWAY_CRUISE") {
+        s = { liquid_other: 0.96, liquid_bass: 0.94, liquid_drums: 0.80 + 0.20 * i, overland_other: 0.0, overland_bass: 0.0, overland_drums: 0.0, baja_other: 0.0, baja_bass: 0.0, baja_drums: 0.0 };
+        lpf = 7500 + i * 11000;
+      } else if (activeM === "DIRT_OVERLAND") {
+        s = { liquid_other: 0.30, liquid_bass: 0.0, liquid_drums: 0.0, overland_other: 0.90, overland_bass: 0.96, overland_drums: 0.86 + 0.14 * i, baja_other: 0.0, baja_bass: 0.0, baja_drums: 0.16 * i };
+        lpf = 8800 + i * 10500;
+      } else if (activeM === "ROCK_CRAWL") {
+        s = { liquid_other: 0.18, liquid_bass: 0.0, liquid_drums: 0.0, overland_other: 0.92, overland_bass: 0.98, overland_drums: 0.34 + 0.24 * te, baja_other: 0.28 * te, baja_bass: 0.0, baja_drums: 0.0 };
+        lpf = 2600 + te * 4500;
+      } else { // BAJA_SEND
+        s = { liquid_other: 0.0, liquid_bass: 0.0, liquid_drums: 0.0, overland_other: 0.24, overland_bass: 0.0, overland_drums: 0.10, baja_other: 0.95, baja_bass: 1.0, baja_drums: 1.0 };
+        lpf = 14500 + i * 5500;
+      }
+      app.stemsTarget = s;
+      app.filterHz = lpf;
+      app.tempoScale = app.tempoFollow ? (0.975 + 0.055 * i) : 1.0;
+
+      if (!app.playing) {
+        for (const k of STEM_KEYS) app.stemsApplied[k] = app.stemsTarget[k];
+      }
+    }
+
+    // =========================================================================
+    // 2. BEAT-LOCKED 9-STEM WEBAUDIO ENGINE (iOS Safari + Android Chrome safe)
+    // =========================================================================
+    function trimLoopBuffer(ctx, buf, targetSec) {
+      const targetLen = Math.min(buf.length, Math.round(targetSec * buf.sampleRate));
+      const out = ctx.createBuffer(buf.numberOfChannels, targetLen, buf.sampleRate);
+      const xf = Math.min(Math.round(0.006 * buf.sampleRate), Math.floor(targetLen / 8));
+      for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+        const src = buf.getChannelData(ch);
+        const dst = out.getChannelData(ch);
+        dst.set(src.subarray(0, targetLen));
+        // Tiny 6ms cosine seam crossfade to guarantee zero click on AAC loop wrap
+        for (let n = 0; n < xf; n++) {
+          const w = 0.5 - 0.5 * Math.cos((Math.PI * n) / xf);
+          dst[n] = dst[n] * w + dst[targetLen - xf + n] * (1 - w);
+        }
+      }
+      return out;
+    }
+
+    // Synchronous iOS 17/18 Safari audio session unlock (bypasses silent-switch muting & gesture expiry!)
+    function unlockIosAudioSync() {
+      try {
+        if ("audioSession" in navigator) {
+          navigator.audioSession.type = "playback";
+        }
+      } catch (e) {}
+
+      // Play a tiny silent WAV inside a real <audio playsinline loop> synchronously in the tap gesture
+      // so iOS CoreAudio switches from Ambient (muted by side switch) to Media Playback immediately!
+      try {
+        if (!app.iosUnlockEl) {
+          const el = document.createElement("audio");
+          el.setAttribute("playsinline", "");
+          el.setAttribute("webkit-playsinline", "");
+          el.loop = true;
+          // Minimal valid 0.1s 8kHz 8-bit PCM silent WAV data URI
+          const wav = new Uint8Array(44 + 800);
+          const dv = new DataView(wav.buffer);
+          const ws = (off, s) => { for (let i = 0; i < s.length; i++) wav[off + i] = s.charCodeAt(i); };
+          ws(0, "RIFF"); dv.setUint32(4, 36 + 800, true); ws(8, "WAVE");
+          ws(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+          dv.setUint32(24, 8000, true); dv.setUint32(28, 8000, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true);
+          ws(36, "data"); dv.setUint32(40, 800, true);
+          wav.fill(128, 44);
+          wav[44] = 129; wav[45] = 127; // ultra-quiet -48dB 1-LSB pulse prevents iOS silence-skip optimization
+          el.volume = 0.01;
+          el.src = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+          app.iosUnlockEl = el;
+        }
+        const p = app.iosUnlockEl.play();
+        if (p && p.catch) p.catch(() => {});
+      } catch (e) {}
+
+      // Create & unlock WebAudio AudioContext synchronously inside user gesture BEFORE any await!
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!app.ctx) app.ctx = new AC();
+      if (app.ctx.state !== "running") {
+        app.ctx.resume().catch(() => {});
+      }
+      try {
+        const silent = app.ctx.createBuffer(1, 1, app.ctx.sampleRate);
+        const s = app.ctx.createBufferSource();
+        s.buffer = silent;
+        s.connect(app.ctx.destination);
+        s.start(0);
+      } catch (e) {}
+    }
+
+    async function loadPackAndStart() {
+      const btn = document.getElementById("btn-play");
+      if (app.loading) return;
+      app.loading = true;
+      // CRITICAL: Unlock iOS Safari synchronously BEFORE the first await!
+      unlockIosAudioSync();
+      btn.textContent = "LOADING 9 ACE MUSIC STEMS...";
+
+      try {
+        if (app.ctx.state !== "running") await app.ctx.resume();
+
+        if (!app.manifest) {
+          const mRes = await fetch(PACK_URL, { cache: "no-store" });
+          if (!mRes.ok) throw new Error(mRes.status === 404 ? "Missing stem pack — run scripts/make_demo_pack.py" : `pack.json HTTP ${mRes.status}`);
+          app.manifest = await mRes.json();
+          const base = PACK_URL.slice(0, PACK_URL.lastIndexOf("/") + 1);
+          const jobs = [];
+          let done = 0;
+          for (const tier of ["liquid", "overland", "baja"]) {
+            for (const stem of ["other", "bass", "drums"]) {
+              const key = `${tier}_${stem}`;
+              const url = base + app.manifest.tiers[tier][stem] + "?v=" + (app.manifest.version || 3);
+              jobs.push(
+                fetch(url).then(r => {
+                  if (!r.ok) throw new Error(`${key} HTTP ${r.status}`);
+                  return r.arrayBuffer();
+                }).then(ab => new Promise((resolve, reject) => {
+                  let doneFlag = false;
+                  const ok = (b) => { if (!doneFlag) { doneFlag = true; resolve(b); } };
+                  const bad = (err) => { if (!doneFlag) { doneFlag = true; reject(err); } };
+                  const res = app.ctx.decodeAudioData(ab.slice(0), ok, bad);
+                  if (res && res.then) res.then(ok, bad);
+                })).then(buf => {
+                  // v3+ packs carry continuous pre/post-roll wrap padding (`pad_seconds`), so keep the raw decoded buffer
+                  // intact and loop strictly inside [startOff, startOff + loop_seconds] for 100% gapless AAC playback!
+                  app.buffers[key] = (app.manifest.pad_seconds > 0)
+                    ? buf
+                    : trimLoopBuffer(app.ctx, buf, app.manifest.loop_seconds);
+                  done++;
+                  btn.textContent = `DECODING STEMS (${done}/9)...`;
+                })
+              );
+            }
+          }
+          await Promise.all(jobs);
+        }
+
+        // Re-verify AudioContext is running after async fetches (iOS Safari check!)
+        if (app.ctx.state !== "running") await app.ctx.resume();
+
+        // Build studio audio graph
+        const ctx = app.ctx;
+        app.lpf = ctx.createBiquadFilter();
+        app.lpf.type = "lowpass";
+        app.lpf.Q.value = 0.9;
+        app.lpf.frequency.value = app.filterHz;
+
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -8;
+        comp.knee.value = 12;
+        comp.ratio.value = 4;
+        comp.attack.value = 0.004;
+        comp.release.value = 0.12;
+
+        const master = ctx.createGain();
+        master.gain.value = 0.95;
+
+        app.analyser = ctx.createAnalyser();
+        app.analyser.fftSize = 1024;
+        app.analyser.smoothingTimeConstant = 0.78;
+        app.fftData = new Uint8Array(app.analyser.frequencyBinCount);
+        app.timeData = new Uint8Array(256);
+
+        app.lpf.connect(comp);
+        comp.connect(master);
+        master.connect(app.analyser);
+        app.analyser.connect(ctx.destination);
+
+        const t0 = ctx.currentTime + 0.08;
+        app.startTime = t0;
+        app.musicalSec = 0;
+        app.lastSchedCtxTime = t0;
+        app.lastBarApplied = -1;
+
+        // Compute ONE shared gapless loop window [loopStart, loopEnd] across all 9 stems so they stay sample-locked forever
+        const loopSec = app.manifest.loop_seconds;
+        const padSec = app.manifest.pad_seconds || 0;
+        const refBuf = app.buffers["liquid_drums"] || app.buffers[STEM_KEYS[0]];
+        let loopStart = 0;
+        let loopEnd = refBuf.duration;
+        if (padSec > 0) {
+          const expectedDur = loopSec + 2 * padSec;
+          const extra = refBuf.duration - expectedDur;
+          // If browser ignored MP4 elst priming edit list (~23.2ms @ 44.1kHz), shift startOff by 1024 samples
+          const primeShift = (extra > 0.015 && extra < 0.080) ? (1024 / (app.manifest.sample_rate || 44100)) : 0;
+          loopStart = padSec + primeShift;
+          loopEnd = Math.min(refBuf.duration - 0.005, loopStart + loopSec);
+        }
+        const subMeta = document.getElementById("sub-meta");
+        if (subMeta && app.manifest.bpm) {
+          subMeta.textContent = `${String(app.manifest.generator || "TERRENE").toUpperCase()} · ${Number(app.manifest.bpm).toFixed(1)} BPM · ${(app.manifest.key || "F MINOR").toUpperCase()} · 9 BEAT-LOCKED STEMS`;
+        }
+
+        for (const key of STEM_KEYS) {
+          const src = ctx.createBufferSource();
+          src.buffer = app.buffers[key];
+          src.loop = true;
+          src.loopStart = loopStart;
+          src.loopEnd = loopEnd;
+
+          const g = ctx.createGain();
+          const initG = app.stemsTarget[key] || 0;
+          g.gain.setValueAtTime(initG, t0);
+          app.stemsApplied[key] = initG;
+
+          src.connect(g);
+          if (key.endsWith("_bass")) {
+            g.connect(comp);
+          } else {
+            g.connect(app.lpf);
+          }
+          src.start(t0, loopStart);
+          app.sources[key] = src;
+          app.gains[key] = g;
+        }
+
+        app.playing = true;
+        btn.textContent = `STOP SOUNDTRACK · AUDIO ${ctx.state.toUpperCase()}`;
+        btn.classList.add("playing");
+      } catch (e) {
+        btn.textContent = `AUDIO ERR: ${e && e.message ? e.message : e}`;
+        console.error(e);
+      } finally {
+        app.loading = false;
+      }
+    }
+
+    function stopAudio() {
+      for (const k of STEM_KEYS) {
+        try { app.sources[k]?.stop(); } catch (e) {}
+        app.sources[k] = null;
+      }
+      try { app.iosUnlockEl?.pause(); } catch (e) {}
+      app.playing = false;
+      const btn = document.getElementById("btn-play");
+      btn.textContent = "START ADAPTIVE SOUNDTRACK (9 STEMS)";
+      btn.classList.remove("playing");
+    }
+
+    function toggleAudio() {
+      if (app.playing) stopAudio();
+      else loadPackAndStart();
+    }
+
+    function toggleAutoJourney() {
+      app.autoJourney = !app.autoJourney;
+      app.autoT = 0;
+      document.getElementById("btn-auto").classList.toggle("active", app.autoJourney);
+      document.getElementById("txt-src").textContent = app.autoJourney ? "AUTO JOURNEY" : (app.liveHub ? "OBD LIVE HUB" : "INTERACTIVE SIM");
+    }
+
+    function toggleTempoFollow() {
+      app.tempoFollow = !app.tempoFollow;
+      const b = document.getElementById("btn-tempo");
+      b.classList.toggle("active", app.tempoFollow);
+      b.textContent = app.tempoFollow ? "TEMPO FOLLOW" : "TEMPO LOCK";
+    }
+
+    function syncSlidersFromTelemetry() {
+      const t = app.telemetry;
+      document.getElementById("sl-rpm").value = Math.round(t.rpm);
+      document.getElementById("sl-mph").value = Math.round(t.mph);
+      document.getElementById("sl-zrms").value = Math.round(t.zrms * 100);
+      document.getElementById("sl-pitch").value = Math.round(t.pitch);
+      document.getElementById("sl-roll").value = Math.round(t.roll);
+      document.getElementById("val-rpm").textContent = Math.round(t.rpm).toLocaleString();
+      document.getElementById("val-mph").textContent = `${Math.round(t.mph)} mph`;
+      document.getElementById("val-zrms").textContent = `${t.zrms.toFixed(2)} g`;
+      document.getElementById("val-pitch").textContent = `${t.pitch >= 0 ? "+" : ""}${Math.round(t.pitch)}°`;
+      document.getElementById("val-roll").textContent = `${t.roll >= 0 ? "+" : ""}${Math.round(t.roll)}°`;
+    }
+
+    function applyPreset(name) {
+      if (app.playing && app.ctx && app.ctx.state !== "running") {
+        unlockIosAudioSync();
+      }
+      app.autoJourney = false;
+      document.getElementById("btn-auto").classList.remove("active");
+      app.telemetry = { ...PRESETS[name] };
+      document.querySelectorAll(".mode-btn").forEach(b => b.classList.toggle("active", b.dataset.preset === name));
+      syncSlidersFromTelemetry();
+      evaluateContext(app.telemetry);
+    }
+
+    function onManualSlider() {
+      app.autoJourney = false;
+      document.getElementById("btn-auto").classList.remove("active");
+      document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+      const rpm = +document.getElementById("sl-rpm").value;
+      const mph = +document.getElementById("sl-mph").value;
+      const zrms = +document.getElementById("sl-zrms").value / 100;
+      const pitch = +document.getElementById("sl-pitch").value;
+      const roll = +document.getElementById("sl-roll").value;
+      const dm = (Math.abs(pitch) >= 12 && mph < 12) ? "4L" : (zrms >= 0.16 ? "4H" : "2H");
+      const lock = (dm === "4L") || (zrms >= 0.42 && rpm >= 3600);
+      app.telemetry = {
+        rpm, mph, zrms, pitch, roll, dm, lock,
+        thr: Math.min(100, Math.round((rpm / 6200) * 95)),
+        load: Math.min(100, Math.round((rpm / 6200) * 85 + Math.abs(pitch) * 1.2)),
+        surface: dm === "4L" ? "rock" : (zrms >= 0.16 ? "dirt" : "asphalt"),
+      };
+      syncSlidersFromTelemetry();
+      evaluateContext(app.telemetry);
+    }
+
+    // Update audio scheduler every frame: bar-quantized stem crossfades + smooth LPF modulation
+    function updateAudioScheduler() {
+      const bpm = app.manifest ? app.manifest.bpm : 174.0;
+      const beatSec = 60.0 / bpm;
+      const barSec = beatSec * 4.0;
+      let nowSec;
+      if (app.playing && app.ctx) {
+        const cur = app.ctx.currentTime;
+        if (cur > app.lastSchedCtxTime) {
+          app.musicalSec += (cur - app.lastSchedCtxTime) * app.tempoScale;
+          app.lastSchedCtxTime = cur;
+        }
+        nowSec = Math.max(0, app.musicalSec);
+      } else {
+        nowSec = performance.now() / 1000;
+      }
+      const totalBeats = Math.floor(nowSec / beatSec);
+      const beatInBar = totalBeats % 4;
+      const barIdx = Math.floor(nowSec / barSec);
+      const barDisplay = (barIdx % (app.manifest ? app.manifest.bars : 16)) + 1;
+
+      if (totalBeats !== app.lastBeatIdx) {
+        app.lastBeatIdx = totalBeats;
+        app.beatFlash = beatInBar === 0 ? 1.0 : 0.65;
+        for (let i = 0; i < 4; i++) {
+          document.getElementById(`pip-${i}`).classList.toggle("on", i === beatInBar);
+        }
+      }
+      document.getElementById("txt-bar").textContent = `BAR ${String(barDisplay).padStart(2, "0")}/${app.manifest ? app.manifest.bars : 16}`;
+
+      if (app.playing && app.ctx) {
+        const t = app.ctx.currentTime;
+        // Continuous micro-intensity LPF & tempo glide
+        app.lpf.frequency.setTargetAtTime(Math.max(500, Math.min(20000, app.filterHz)), t, 0.08);
+        for (const k of STEM_KEYS) {
+          if (app.sources[k]) app.sources[k].playbackRate.setTargetAtTime(app.tempoScale, t, 0.25);
+        }
+
+        // Bar-quantized Macro Mode stem swaps (lands right on the downbeat!)
+        if (barIdx !== app.lastBarApplied) {
+          app.lastBarApplied = barIdx;
+          if (app.pendingMode) {
+            app.mode = app.pendingMode;
+            app.pendingMode = null;
+          }
+          for (const k of STEM_KEYS) {
+            const target = app.stemsTarget[k] || 0;
+            // Bass switches tight on the downbeat (0.14s) so two basslines never overlap; pads/drums crossfade silky (0.45s)!
+            const tc = k.endsWith("_bass") ? 0.14 : 0.42;
+            app.gains[k].gain.setTargetAtTime(target, t, tc);
+            app.stemsApplied[k] = target;
+          }
+        }
+      }
+
+      // Sync UI readouts
+      const modePretty = app.mode.replace("_", " ");
+      document.getElementById("pill-mode").textContent = modePretty;
+      document.getElementById("pill-surface").textContent = app.surface.toUpperCase();
+      document.getElementById("txt-lpf").textContent = `LPF ${(app.filterHz / 1000).toFixed(1)} kHz`;
+      document.getElementById("txt-bpm").textContent = `${(bpm * app.tempoScale).toFixed(1)} BPM`;
+      document.getElementById("txt-queued").textContent = app.pendingMode ? `NEXT BAR -> ${app.pendingMode.replace("_", " ")}` : "BEAT LOCKED";
+      document.getElementById("txt-int").textContent = `${Math.round(app.intensity * 100)}%`;
+      document.getElementById("txt-ten").textContent = `${Math.round(app.tension * 100)}%`;
+      document.getElementById("txt-4wd").textContent = app.telemetry.lock ? `${app.telemetry.dm} LOCK` : app.telemetry.dm;
+
+      for (const k of STEM_KEYS) {
+        const pct = Math.round((app.stemsApplied[k] || 0) * 100);
+        document.getElementById("sf-" + k).style.width = pct + "%";
+        document.getElementById("sv-" + k).textContent = pct;
+      }
+    }
+
+    // =========================================================================
+    // 3. 3D TOPOGRAPHIC DESERT LANDSCAPE + HARMONIC TACH VISUALIZER (60 FPS)
+    // =========================================================================
+    const canvas = document.getElementById("viz-canvas");
+    const g = canvas.getContext("2d");
+
+    function resizeCanvas() {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function lerpRgb(c1, c2, t) { return [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)]; }
+
+    function ridgeNoise(x, z) {
+      return (
+        Math.sin(x * 0.42 + z * 0.19) * 0.55 +
+        Math.cos(x * 0.85 - z * 0.31) * 0.30 +
+        Math.sin(x * 1.7 + z * 0.62) * 0.15
+      );
+    }
+
+    function renderFrame(ts) {
+      const dt = 0.016;
+      // Optional Automated 5-Stage Overland Journey Demo
+      if (app.autoJourney) {
+        app.autoT += dt;
+        const cyc = app.autoT % 50;
+        const stages = [
+          [0, "camp"], [8, "highway"], [18, "dirt"], [28, "baja"], [40, "crawl"],
+        ];
+        let want = "camp";
+        for (const [sT, pName] of stages) if (cyc >= sT) want = pName;
+        const target = PRESETS[want];
+        app.telemetry.rpm = lerp(app.telemetry.rpm, target.rpm + (target.rpm > 0 ? Math.sin(app.autoT * 2.1) * 280 : 0), 0.04);
+        app.telemetry.mph = lerp(app.telemetry.mph, target.mph, 0.04);
+        app.telemetry.zrms = lerp(app.telemetry.zrms, target.zrms, 0.05);
+        app.telemetry.pitch = lerp(app.telemetry.pitch, target.pitch + Math.sin(app.autoT * 0.9) * 2.5, 0.04);
+        app.telemetry.roll = lerp(app.telemetry.roll, target.roll + Math.cos(app.autoT * 0.7) * 3.0, 0.04);
+        app.telemetry.dm = target.dm;
+        app.telemetry.lock = target.lock;
+        app.telemetry.thr = lerp(app.telemetry.thr, target.thr, 0.05);
+        app.telemetry.load = lerp(app.telemetry.load, target.load, 0.05);
+        app.telemetry.surface = target.surface;
+        document.querySelectorAll(".mode-btn").forEach(b => b.classList.toggle("active", b.dataset.preset === want));
+        syncSlidersFromTelemetry();
+      }
+
+      evaluateContext(app.telemetry);
+      updateAudioScheduler();
+
+      // Sample real FFT (or rhythmic synthetic FFT preview when paused!)
+      let subEnergy = 0, midEnergy = 0, hiEnergy = 0;
+      if (app.playing && app.analyser) {
+        app.analyser.getByteFrequencyData(app.fftData);
+        for (let i = 1; i <= 10; i++) subEnergy += app.fftData[i];
+        for (let i = 12; i <= 55; i++) midEnergy += app.fftData[i];
+        for (let i = 60; i <= 140; i++) hiEnergy += app.fftData[i];
+        subEnergy /= (10 * 255);
+        midEnergy /= (44 * 255);
+        hiEnergy /= (81 * 255);
+      } else {
+        const t = ts / 1000;
+        const pulse = Math.pow(Math.max(0, Math.sin(t * Math.PI * (174.0 / 60))), 4);
+        subEnergy = 0.22 + 0.45 * pulse * (0.35 + app.intensity);
+        midEnergy = 0.18 + 0.35 * Math.abs(Math.sin(t * 2.8)) * (0.4 + app.intensity);
+        hiEnergy = 0.14 + 0.30 * Math.abs(Math.cos(t * 5.7)) * (0.3 + app.intensity);
+        for (let i = 0; i < 128; i++) {
+          const wave = Math.sin(i * 0.22 + t * 5.2) * 0.5 + 0.5;
+          app.fftData[i] = Math.min(255, Math.floor((0.25 + 0.75 * wave * (0.3 + app.intensity + 0.4 * pulse)) * (1 - i / 160) * 235));
+        }
+      }
+
+      const palKey = app.mode === "CAMP_IDLE" ? "camp"
+                   : app.mode === "HIGHWAY_CRUISE" ? "highway"
+                   : app.mode === "DIRT_OVERLAND" ? "overland"
+                   : app.mode === "ROCK_CRAWL" ? "crawl" : "baja";
+      const tgt = PALETTES[palKey];
+      app.palCur.sky = lerpRgb(app.palCur.sky, tgt.sky, 0.05);
+      app.palCur.ridge = lerpRgb(app.palCur.ridge, tgt.ridge, 0.05);
+      app.palCur.glow = lerpRgb(app.palCur.glow, tgt.glow, 0.05);
+      app.beatFlash *= 0.88;
+
+      const W = window.innerWidth, H = window.innerHeight;
+      const cx = W / 2;
+      const horizonY = H * 0.36 + app.telemetry.pitch * 3.8;
+
+      // 1. Sky & Obsidian Gradient Backdrop
+      const skyRgb = app.palCur.sky.map(Math.round);
+      const glowRgb = app.palCur.glow.map(Math.round);
+      const ridgeRgb = app.palCur.ridge.map(Math.round);
+      const bg = g.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, `rgb(${skyRgb[0]},${skyRgb[1]},${skyRgb[2]})`);
+      bg.addColorStop(0.42, "#07090e");
+      bg.addColorStop(1, "#040507");
+      g.fillStyle = bg;
+      g.fillRect(0, 0, W, H);
+
+      // Molten horizon sun/ridge glow driven by sub-bass + RPM
+      const glowRad = Math.min(W, H) * (0.42 + subEnergy * 0.22);
+      const rad = g.createRadialGradient(cx, horizonY, 8, cx, horizonY, glowRad);
+      rad.addColorStop(0, `rgba(${glowRgb[0]},${glowRgb[1]},${glowRgb[2]},${(0.28 + subEnergy * 0.30 + app.beatFlash * 0.14).toFixed(3)})`);
+      rad.addColorStop(0.55, `rgba(${ridgeRgb[0]},${ridgeRgb[1]},${ridgeRgb[2]},0.08)`);
+      rad.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = rad;
+      g.fillRect(0, 0, W, H);
+
+      // 2. 3D Scrolling Topographic Canyon Ridges (tilted by IMU roll + pitched by IMU pitch!)
+      const speedFactor = 0.25 + (app.telemetry.mph / 18.0);
+      app.scrollZ += dt * speedFactor;
+
+      g.save();
+      g.translate(cx, horizonY);
+      g.rotate((-app.telemetry.roll * Math.PI) / 180);
+
+      const ROWS = 26;
+      const COLS = 44;
+      const fov = Math.min(W, H) * 0.72;
+      const zFrac = app.scrollZ % 1.0;
+
+      for (let r = ROWS; r >= 1; r--) {
+        const z = r - zFrac;
+        const zWorld = Math.floor(app.scrollZ) + r;
+        const scale = fov / (z * 1.15 + 0.6);
+        const yBase = 110 * (scale / fov) * 2.2;
+        const depthAlpha = Math.max(0.05, Math.min(0.95, 1.05 - r / (ROWS + 1)));
+
+        g.beginPath();
+        let first = true;
+        for (let c = 0; c <= COLS; c++) {
+          const u = (c / COLS) * 2 - 1; // -1..1
+          const xWorld = u * 13.5;
+          // Canyon valley in center so road/trail opens straight ahead, tall mesas on left & right!
+          const canyonWall = Math.pow(Math.abs(u), 1.65) * 2.6 + 0.22;
+          const fftBin = Math.min(110, Math.floor(Math.abs(u) * 58) + 2);
+          const fftVal = (app.fftData[fftBin] || 0) / 255.0;
+          const dirtJitter = app.surface === "dirt" || app.surface === "rock" ? (Math.sin(xWorld * 4.5 + zWorld * 3.1) * app.telemetry.zrms * 0.45) : 0;
+
+          const elev = (ridgeNoise(xWorld, zWorld * 0.48) * 1.15 + dirtJitter) * canyonWall
+                     + fftVal * (0.45 + subEnergy * 1.65) * (0.45 + Math.abs(u) * 1.1);
+
+          const px = xWorld * scale * 0.14;
+          const py = yBase - elev * scale * 0.12 + 24;
+          if (first) { g.moveTo(px, py); first = false; }
+          else g.lineTo(px, py);
+        }
+
+        // Fill subtle obsidian occlusion beneath each ridge so mountains layer cleanly in 3D!
+        g.save();
+        g.lineTo(W, H);
+        g.lineTo(-W, H);
+        g.closePath();
+        g.fillStyle = `rgba(6, 8, 12, ${(0.55 + depthAlpha * 0.35).toFixed(2)})`;
+        g.fill();
+        g.restore();
+
+        // Molten contour stroke (brightest near foreground + on bass hits!)
+        const isHeroLine = r <= 5;
+        const strokeCol = isHeroLine ? glowRgb : ridgeRgb;
+        g.strokeStyle = `rgba(${strokeCol[0]},${strokeCol[1]},${strokeCol[2]},${(depthAlpha * (0.42 + hiEnergy * 0.55)).toFixed(3)})`;
+        g.lineWidth = isHeroLine ? (1.8 + subEnergy * 1.4) : 1.1;
+        g.stroke();
+      }
+      g.restore();
+
+      // 3. Center Floating Harmonic Tachometer + 64-Band Radial FFT Ring
+      const ringY = Math.max(155, Math.min(H * 0.31, horizonY - 12));
+      const ringR = Math.min(104, W * 0.21);
+
+      // Radial Audio FFT Spikes around Tach Ring
+      const BARS = 64;
+      for (let i = 0; i < BARS; i++) {
+        const ang = (i / BARS) * Math.PI * 2 - Math.PI / 2;
+        const amp = (app.fftData[Math.floor((i / BARS) * 90) + 2] || 0) / 255.0;
+        const len = 6 + amp * (26 + app.intensity * 26 + app.beatFlash * 10);
+        const x1 = cx + (ringR + 4) * Math.cos(ang);
+        const y1 = ringY + (ringR + 4) * Math.sin(ang);
+        const x2 = cx + (ringR + 4 + len) * Math.cos(ang);
+        const y2 = ringY + (ringR + 4 + len) * Math.sin(ang);
+        const cCol = amp > 0.58 ? glowRgb : ridgeRgb;
+        g.strokeStyle = `rgba(${cCol[0]},${cCol[1]},${cCol[2]},${(0.32 + amp * 0.65).toFixed(2)})`;
+        g.lineWidth = 2.6;
+        g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      }
+
+      // Inner obsidian medallion
+      g.fillStyle = "rgba(6, 8, 12, 0.78)";
+      g.beginPath(); g.arc(cx, ringY, ringR - 2, 0, Math.PI * 2); g.fill();
+
+      // RPM Arc inside ring
+      const rpmFrac = Math.min(1, Math.max(0, app.telemetry.rpm / 6200));
+      g.lineWidth = 7;
+      g.lineCap = "round";
+      g.strokeStyle = "rgba(255,255,255,0.10)";
+      g.beginPath(); g.arc(cx, ringY, ringR - 12, Math.PI * 0.78, Math.PI * 2.22); g.stroke();
+      if (rpmFrac > 0.01) {
+        g.strokeStyle = `rgb(${glowRgb[0]},${glowRgb[1]},${glowRgb[2]})`;
+        g.beginPath(); g.arc(cx, ringY, ringR - 12, Math.PI * 0.78, Math.PI * (0.78 + 1.44 * rpmFrac)); g.stroke();
+      }
+
+      // Digital MPH + Mode + RPM text inside medallion
+      g.textAlign = "center";
+      g.fillStyle = "#ffffff";
+      g.font = `900 ${Math.round(ringR * 0.52)}px "Segoe UI", system-ui, sans-serif`;
+      g.fillText(`${Math.round(app.telemetry.mph)}`, cx, ringY + 12);
+
+      g.fillStyle = "#8894a6";
+      g.font = `700 11px "Segoe UI", system-ui, sans-serif`;
+      g.fillText(`MPH  ·  ${Math.round(app.telemetry.rpm).toLocaleString()} RPM`, cx, ringY + 30);
+
+      g.fillStyle = tgt.accent;
+      g.font = `800 11px "Segoe UI", system-ui, sans-serif`;
+      g.fillText(app.mode.replace("_", " "), cx, ringY - ringR * 0.42);
+
+      requestAnimationFrame(renderFrame);
+    }
+
+    // Optional live hookup if served alongside a local OBD-II hub (e.g., fyt-obd-deck on 127.0.0.1:8765)
+    function tryConnectObdHub() {
+      if (location.hostname !== "127.0.0.1" && location.hostname !== "localhost") return;
+      const back = document.getElementById("lnk-back-deck");
+      try {
+        const es = new EventSource("/api/stream");
+        es.onmessage = (ev) => {
+          try {
+            const d = JSON.parse(ev.data);
+            const v = d.vehicle || {}, h = d.headunit || {}, imu = h.imu || {};
+            app.liveHub = true;
+            app.autoJourney = false;
+            if (back) { back.href = "/"; back.style.display = "inline"; }
+            document.getElementById("txt-src").textContent = "OBD LIVE HUB";
+            const sensors = window.DeckSensors || window.RaptorSensors;
+            const hwImu = (sensors && sensors.isAvailable && sensors.isAvailable());
+            const zrms = (hwImu && sensors.getZrms) ? sensors.getZrms() : (imu.z_rms || (v.drive_mode !== "2H" ? 0.30 : 0.04));
+            const pitch = hwImu ? sensors.getPitchDeg() : (imu.pitch_deg || 0);
+            const roll = hwImu ? sensors.getRollDeg() : (imu.roll_deg || 0);
+            app.telemetry = {
+              rpm: v.rpm || 0, mph: v.speed_mph || 0,
+              zrms, pitch, roll,
+              dm: v.drive_mode || "2H", lock: !!v.elocker_engaged,
+              thr: v.throttle_pct || 0, load: v.engine_load_pct || 0,
+              surface: v.drive_mode === "4L" ? "rock" : ((v.drive_mode === "4H" || zrms >= 0.16) ? "dirt" : "asphalt"),
+            };
+            syncSlidersFromTelemetry();
+          } catch (e) {}
+        };
+      } catch (e) {}
+    }
+
+    // URL preset helper (?preset=baja)
+    const qPreset = new URLSearchParams(location.search).get("preset");
+    if (qPreset && PRESETS[qPreset]) applyPreset(qPreset);
+    else syncSlidersFromTelemetry();
+
+    tryConnectObdHub();
+    requestAnimationFrame(renderFrame);
+  </script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# Optional dependencies for composer/pack_builder.py (Demucs + tempo-lock stem slicer)
+# Core engine/context_brain.py, adapters, yield_gate.py, scripts/make_demo_pack.py,
+# and web/index.html require ZERO third-party Python packages.
+numpy>=1.24
+scipy>=1.10

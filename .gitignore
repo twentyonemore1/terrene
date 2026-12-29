@@ -1,0 +1,14 @@
+src_audio/
+packs/*/
+!packs/.gitkeep
+previews/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.DS_Store
+*.wav
+*.flac
+*.mp3
+*.m4a
+*.ogg
